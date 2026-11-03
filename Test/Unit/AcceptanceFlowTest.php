@@ -7,12 +7,16 @@ declare(strict_types=1);
 
 namespace DmLab\SsoCore\Test\Unit;
 
+use DmLab\SsoCore\Api\GenericOidcConfigInterface;
 use DmLab\SsoCore\Api\ProviderPresetInterface;
 use DmLab\SsoCore\Model\Mapping\MappingEngine;
 use DmLab\SsoCore\Model\Oidc\AuthorizationRequestFactory;
 use DmLab\SsoCore\Model\Oidc\IdentityFactory;
 use DmLab\SsoCore\Model\Oidc\IdTokenValidator;
 use DmLab\SsoCore\Model\Oidc\JwksClient;
+use DmLab\SsoCore\Model\Oidc\UrlPolicy;
+use DmLab\SsoCore\Model\Preset\GenericOidcConfigParser;
+use DmLab\SsoCore\Model\Preset\GenericOidcPreset;
 use Jose\Component\Core\AlgorithmManager;
 use Jose\Component\Core\JWK;
 use Jose\Component\Core\JWKSet;
@@ -148,6 +152,66 @@ class AcceptanceFlowTest extends TestCase
             'general'
         );
         self::assertSame(['general'], $roles);
+    }
+
+    public function testGenericPresetCompletesFullOidcFlow(): void
+    {
+        $issuer = 'https://kc.example/realms/shop';
+        $config = $this->createStub(GenericOidcConfigInterface::class);
+        $config->method('getIssuerUrl')->willReturn($issuer . '/');
+        $config->method('getDisplayName')->willReturn('Keycloak');
+        $config->method('getScopes')->willReturn('openid profile email groups');
+        $config->method('getGroupsClaim')->willReturn('groups');
+        $config->method('getExtraAuthParams')->willReturn('prompt=select_account');
+        $preset = new GenericOidcPreset($config, new GenericOidcConfigParser(new UrlPolicy()));
+
+        self::assertSame($issuer . '/.well-known/openid-configuration', $preset->buildDiscoveryUrl([]));
+        self::assertTrue($preset->requiresIssuerMatch([]));
+
+        $authRequest = (new AuthorizationRequestFactory())->create(
+            $issuer . '/protocol/openid-connect/auth',
+            self::AUDIENCE,
+            self::REDIRECT_URI,
+            $preset->getDefaultScopes(),
+            $preset->getAuthorizationParams(['client_id' => self::AUDIENCE]),
+            $issuer
+        );
+
+        parse_str((string)parse_url($authRequest->getUrl(), PHP_URL_QUERY), $params);
+        self::assertSame('openid profile email groups', $params['scope']);
+        self::assertSame('select_account', $params['prompt']);
+        self::assertSame(self::AUDIENCE, $params['client_id']);
+
+        $idToken = $this->mintIdToken([
+            'iss' => $issuer,
+            'aud' => self::AUDIENCE,
+            'sub' => 'kc-user-1',
+            'email' => 'jane@example.com',
+            'nonce' => $authRequest->getNonce(),
+            'groups' => ['shop-admins'],
+            'iat' => self::NOW,
+            'exp' => self::NOW + 300,
+        ]);
+
+        $claims = (new IdTokenValidator(new Json()))->validate(
+            $idToken,
+            $this->keySet,
+            $issuer,
+            self::AUDIENCE,
+            $authRequest->getNonce(),
+            self::NOW
+        );
+
+        $identity = (new IdentityFactory())->create($claims, $preset);
+        self::assertSame($issuer, $identity->getIssuer());
+        self::assertSame(['shop-admins'], $identity->getGroups());
+
+        $roles = (new MappingEngine())->resolve(
+            $identity->getGroups(),
+            ['shop-admins' => 'administrators'],
+            'general'
+        );
+        self::assertSame(['administrators'], $roles);
     }
 
     public function testKeyRotationValidatesAfterJwksRefetch(): void

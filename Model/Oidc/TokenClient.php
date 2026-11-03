@@ -28,19 +28,27 @@ class TokenClient
     private const GRANT_TYPE = 'authorization_code';
 
     /**
+     * @var UrlPolicy
+     */
+    private readonly UrlPolicy $urlPolicy;
+
+    /**
      * Inject the HTTP client factory, JSON serializer, and timeouts (seconds).
      *
      * @param ClientFactory $httpClientFactory
      * @param SerializerInterface $serializer
      * @param int $connectTimeout
      * @param int $timeout
+     * @param UrlPolicy|null $urlPolicy
      */
     public function __construct(
         private readonly ClientFactory $httpClientFactory,
         private readonly SerializerInterface $serializer,
         private readonly int $connectTimeout = 5,
-        private readonly int $timeout = 10
+        private readonly int $timeout = 10,
+        ?UrlPolicy $urlPolicy = null
     ) {
+        $this->urlPolicy = $urlPolicy ?? new UrlPolicy();
     }
 
     /**
@@ -71,7 +79,7 @@ class TokenClient
             'code_verifier' => $codeVerifier,
         ];
 
-        $httpClient = $this->createHttpClient();
+        $httpClient = $this->createHttpClient($tokenEndpoint);
         $httpClient->addHeader('Accept', 'application/json');
 
         $authMethod = $this->selectAuthMethod($clientSecret, $authMethodsSupported);
@@ -144,14 +152,16 @@ class TokenClient
     }
 
     /**
-     * Create a fresh, bounded, HTTPS-only HTTP client for one request.
+     * Create a fresh, bounded HTTP client for one request (HTTPS-only unless the URL is loopback http).
+     *
+     * @param string $url
      */
-    private function createHttpClient(): ClientInterface
+    private function createHttpClient(string $url): ClientInterface
     {
         $client = $this->httpClientFactory->create();
         $client->setTimeout($this->timeout);
         $client->setOption(CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
-        $client->setOption(CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        $client->setOption(CURLOPT_PROTOCOLS, $this->urlPolicy->curlProtocols($url));
 
         return $client;
     }

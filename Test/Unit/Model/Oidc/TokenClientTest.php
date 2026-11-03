@@ -238,6 +238,45 @@ class TokenClientTest extends TestCase
         $this->assertBounded($log, 2, 7);
     }
 
+    public function testLoopbackHttpEndpointAllowsHttpProtocol(): void
+    {
+        $http = $this->recordingHttp($log, $this->body());
+
+        $this->client($http)->exchangeCode(
+            'http://127.0.0.1:8080/realms/shop/protocol/openid-connect/token',
+            self::CODE,
+            self::REDIRECT,
+            self::CLIENT_ID,
+            self::VERIFIER
+        );
+
+        self::assertSame(CURLPROTO_HTTPS | CURLPROTO_HTTP, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
+    public function testRemoteHttpEndpointKeepsHttpsOnlyProtocol(): void
+    {
+        $http = $this->recordingHttp($log, $this->body());
+
+        $this->client($http)->exchangeCode(
+            'http://idp.example/token',
+            self::CODE,
+            self::REDIRECT,
+            self::CLIENT_ID,
+            self::VERIFIER
+        );
+
+        self::assertSame(CURLPROTO_HTTPS, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
+    public function testHttpsEndpointKeepsHttpsOnlyProtocol(): void
+    {
+        $http = $this->recordingHttp($log, $this->body());
+
+        $this->exchange($this->client($http));
+
+        self::assertSame(CURLPROTO_HTTPS, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
     /**
      * Client mock that records timeout/options/headers and answers one request.
      *

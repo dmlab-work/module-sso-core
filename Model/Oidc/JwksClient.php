@@ -26,6 +26,11 @@ class JwksClient
     private const REFETCH_PREFIX = 'dmlab_ssocore_oidc_jwks_refetch_';
 
     /**
+     * @var UrlPolicy
+     */
+    private readonly UrlPolicy $urlPolicy;
+
+    /**
      * Inject the HTTP client factory, cache, cache lifetime, timeouts, and refetch cooldown (seconds).
      *
      * @param ClientFactory $httpClientFactory
@@ -34,6 +39,7 @@ class JwksClient
      * @param int $connectTimeout
      * @param int $timeout
      * @param int $refetchCooldown
+     * @param UrlPolicy|null $urlPolicy
      */
     public function __construct(
         private readonly ClientFactory $httpClientFactory,
@@ -41,8 +47,10 @@ class JwksClient
         private readonly int $cacheLifetime = 3600,
         private readonly int $connectTimeout = 5,
         private readonly int $timeout = 10,
-        private readonly int $refetchCooldown = 60
+        private readonly int $refetchCooldown = 60,
+        ?UrlPolicy $urlPolicy = null
     ) {
+        $this->urlPolicy = $urlPolicy ?? new UrlPolicy();
     }
 
     /**
@@ -167,7 +175,7 @@ class JwksClient
      */
     private function fetch(string $jwksUri): string
     {
-        $httpClient = $this->createHttpClient();
+        $httpClient = $this->createHttpClient($jwksUri);
         try {
             $httpClient->get($jwksUri);
         } catch (\Throwable $e) {
@@ -185,14 +193,16 @@ class JwksClient
     }
 
     /**
-     * Create a fresh, bounded, HTTPS-only HTTP client for one request.
+     * Create a fresh, bounded HTTP client for one request (HTTPS-only unless the URL is loopback http).
+     *
+     * @param string $url
      */
-    private function createHttpClient(): ClientInterface
+    private function createHttpClient(string $url): ClientInterface
     {
         $client = $this->httpClientFactory->create();
         $client->setTimeout($this->timeout);
         $client->setOption(CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
-        $client->setOption(CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        $client->setOption(CURLOPT_PROTOCOLS, $this->urlPolicy->curlProtocols($url));
 
         return $client;
     }

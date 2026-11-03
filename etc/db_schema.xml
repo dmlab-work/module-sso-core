@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © DMLab. All rights reserved.
+ * Licensed under the Open Software License version 3.0 (OSL-3.0). See LICENSE.
+ */
+-->
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="dmlab_ssocore_saml_assertion" resource="default" engine="innodb"
+           comment="Used SAML assertions (replay protection)">
+        <column xsi:type="varchar" name="assertion_hash" nullable="false" length="64"
+                comment="SHA-256 of issuer and assertion ID"/>
+        <column xsi:type="int" name="expires_at" unsigned="true" nullable="false" comment="Prune after (unix time)"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="assertion_hash"/>
+        </constraint>
+        <index referenceId="DMLAB_SSOCORE_SAML_ASSERTION_EXPIRES_AT" indexType="btree">
+            <column name="expires_at"/>
+        </index>
+    </table>
+</schema>

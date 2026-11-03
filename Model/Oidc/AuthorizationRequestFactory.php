@@ -25,9 +25,11 @@ class AuthorizationRequestFactory
 
     /**
      * Params owned by the factory; presets must not override them. `max_age` is reserved
-     * because `auth_time` is not enforced; `request`/`request_uri` could override every param.
+     * because `auth_time` is not enforced; `request`/`request_uri` could override every param;
+     * `response_mode` because callbacks accept only a GET query.
+     * Shared with the generic preset's config parser.
      */
-    private const RESERVED_PARAMS = [
+    public const RESERVED_PARAMS = [
         'response_type',
         'client_id',
         'redirect_uri',
@@ -39,6 +41,7 @@ class AuthorizationRequestFactory
         'max_age',
         'request',
         'request_uri',
+        'response_mode',
     ];
 
     /**

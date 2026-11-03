@@ -35,7 +35,10 @@ class PackagingTest extends TestCase
             [
                 'php' => '~8.2.0||~8.3.0||~8.4.0||~8.5.0',
                 'ext-curl' => '*',
+                'ext-dom' => '*',
+                'ext-openssl' => '*',
                 'magento/framework' => '^103.0.7',
+                'onelogin/php-saml' => '^4.3.2',
                 'web-token/jwt-framework' => '^3.4.10||~4.0.7||^4.1.7',
             ],
             $this->composer()['require']
@@ -64,6 +67,8 @@ class PackagingTest extends TestCase
 
         self::assertContains('magento2', $keywords);
         self::assertContains('oidc', $keywords);
+        self::assertContains('saml', $keywords);
+        self::assertContains('keycloak', $keywords);
     }
 
     public function testCiMatrixCoversPhp82To85(): void
@@ -97,7 +102,7 @@ class PackagingTest extends TestCase
 
     public function testVersion(): void
     {
-        self::assertSame('0.2.4', $this->composer()['version']);
+        self::assertSame('0.3.0', $this->composer()['version']);
     }
 
     public function testChangelogStartsWithCurrentVersion(): void
@@ -105,7 +110,23 @@ class PackagingTest extends TestCase
         $changelog = (string)file_get_contents(dirname(__DIR__, 2) . '/CHANGELOG.md');
 
         self::assertSame(1, preg_match('/^## (\S+)/m', $changelog, $match));
-        self::assertSame('0.2.4', $match[1]);
+        self::assertSame('0.3.0', $match[1]);
+    }
+
+    public function testSchemaDeclaresReplayTable(): void
+    {
+        $etc = dirname(__DIR__, 2) . '/etc/';
+        $schema = simplexml_load_file($etc . 'db_schema.xml');
+        self::assertNotFalse($schema);
+        $table = $schema->xpath('/schema/table[@name="dmlab_ssocore_saml_assertion"]');
+        self::assertCount(1, $table);
+        self::assertCount(1, $table[0]->xpath('constraint[@xsi:type="primary"]/column[@name="assertion_hash"]'));
+
+        $whitelist = json_decode((string)file_get_contents($etc . 'db_schema_whitelist.json'), true);
+        self::assertSame(
+            ['assertion_hash' => true, 'expires_at' => true],
+            $whitelist['dmlab_ssocore_saml_assertion']['column'] ?? null
+        );
     }
 
     private function readme(): string

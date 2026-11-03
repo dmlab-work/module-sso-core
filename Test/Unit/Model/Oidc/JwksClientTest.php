@@ -149,6 +149,25 @@ class JwksClientTest extends TestCase
         $this->assertBounded($log, 2, 7);
     }
 
+    public function testLoopbackHttpUriAllowsHttpProtocol(): void
+    {
+        $uri = 'http://localhost:8080/realms/shop/protocol/openid-connect/certs';
+        $http = $this->recordingHttp($log, $this->jwksJson);
+
+        (new JwksClient($this->factory($http), $this->coldCache()))->getKeySet($uri);
+
+        self::assertSame(CURLPROTO_HTTPS | CURLPROTO_HTTP, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
+    public function testRemoteHttpUriKeepsHttpsOnlyProtocol(): void
+    {
+        $http = $this->recordingHttp($log, $this->jwksJson);
+
+        (new JwksClient($this->factory($http), $this->coldCache()))->getKeySet('http://idp.example/keys');
+
+        self::assertSame(CURLPROTO_HTTPS, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
     public function testCacheHitCreatesNoHttpClient(): void
     {
         $cache = $this->createStub(FrontendInterface::class);

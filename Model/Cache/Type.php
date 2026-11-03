@@ -11,7 +11,7 @@ use Magento\Framework\App\Cache\Type\FrontendPool;
 use Magento\Framework\Cache\Frontend\Decorator\TagScope;
 
 /**
- * Dedicated, flushable cache type for OIDC discovery and JWKS documents.
+ * Dedicated, flushable cache type for OIDC discovery, JWKS and SAML IdP metadata documents.
  *
  * Gives `FrontendInterface` a resolvable instance (the framework ships no
  * preference for it) and lets admins flush IdP metadata — e.g. after a signing

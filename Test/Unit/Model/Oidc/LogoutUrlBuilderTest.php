@@ -53,6 +53,13 @@ class LogoutUrlBuilderTest extends TestCase
         self::assertSame('https://idp.example/logout?tenant=a&id_token_hint=tok', $url);
     }
 
+    public function testAcceptsLoopbackHttpEndpoint(): void
+    {
+        $url = (new LogoutUrlBuilder())->build('http://localhost:8080/realms/shop/logout', 'tok');
+
+        self::assertSame('http://localhost:8080/realms/shop/logout?id_token_hint=tok', $url);
+    }
+
     public function testRejectsNonHttpsEndpoint(): void
     {
         $this->expectException(\InvalidArgumentException::class);

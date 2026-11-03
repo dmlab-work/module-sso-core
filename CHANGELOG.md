@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- `GenericOidcPreset` (code `generic`): any standard OIDC IdP (Keycloak, Authentik, Auth0, …) from admin config alone.
+- `Api/GenericOidcConfigInterface` and the ScopeConfig-backed reader `GenericOidcConfig` (`basePath`, `scopeType`).
+- `GenericOidcConfigParser`: issuer/discovery URL, scopes, groups claim and extra authorization params validation.
+- Config backend models `IssuerUrl`, `Scopes`, `ExtraAuthParams` for consumer `system.xml`.
+- `Model/Oidc/UrlPolicy` (loopback http rule): optional last ctor arg of `DiscoveryClient`, `JwksClient`, `TokenClient`, `LogoutUrlBuilder`.
+- SAML 2.0 SP engine (`Model/Saml/*`): SP-initiated login, IdP-initiated behind `SpConfig::allowIdpInitiated` (off by default); signed assertions required, encrypted assertions supported; SHA-1 and RSA-1.5 rejected.
+- SAML SP metadata (`SpMetadataBuilder`); IdP metadata from an HTTPS URL (`IdpMetadataClient`, cached) or pasted XML (`IdpMetadataParser`).
+- `Api/SamlRequestStateStorageInterface`, `Api/Data/SamlRequestStateInterface`, `Api/SamlReplayGuardInterface`.
+- SAML replay table `dmlab_ssocore_saml_assertion` — run `bin/magento setup:upgrade`.
+- Dependency `onelogin/php-saml ^4.3.2` (+ `ext-dom`, `ext-openssl`).
+
+### Changed
+
+- http is allowed for loopback-only providers (`localhost`, `127.0.0.1`, `[::1]`): a loopback http discovery URL permits loopback http issuer, endpoints and logout.
+- `AuthorizationRequestFactory::RESERVED_PARAMS` is public and includes `response_mode` (callbacks accept only a GET query).
+
 ## 0.2.4
 
 - Supports Magento 2.4.7+ and PHP 8.2–8.5: `magento/framework` `^103.0.7`, `web-token/jwt-framework` `^3.4.10||~4.0.7||^4.1.7`.

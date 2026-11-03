@@ -1,2 +1,5 @@
 "DMLab SSO Core","DMLab SSO Core"
-"OIDC discovery and JWKS documents.","OIDC discovery and JWKS documents."
+"OIDC discovery, JWKS and SAML IdP metadata documents.","OIDC discovery, JWKS and SAML IdP metadata documents."
+"Issuer URL: %1","Issuer URL: %1"
+"Scopes: %1","Scopes: %1"
+"Extra authorization parameters: %1","Extra authorization parameters: %1"

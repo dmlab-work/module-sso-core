@@ -10,6 +10,6 @@
     <type name="dmlab_ssocore" translate="label,description"
           instance="DmLab\SsoCore\Model\Cache\Type">
         <label>DMLab SSO Core</label>
-        <description>OIDC discovery and JWKS documents.</description>
+        <description>OIDC discovery, JWKS and SAML IdP metadata documents.</description>
     </type>
 </config>

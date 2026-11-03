@@ -226,6 +226,7 @@ class AuthorizationRequestFactoryTest extends TestCase
             'max_age' => ['max_age'],
             'request' => ['request'],
             'request_uri' => ['request_uri'],
+            'response_mode' => ['response_mode'],
         ];
     }
 
@@ -238,6 +239,24 @@ class AuthorizationRequestFactoryTest extends TestCase
         $this->expectExceptionMessage($key);
 
         $factory->create(self::ENDPOINT, self::CLIENT_ID, self::REDIRECT, ['openid'], [$key => 'x']);
+    }
+
+    public function testPublicReservedParamsMatchRejectedKeys(): void
+    {
+        self::assertSame(
+            array_keys(self::reservedParamProvider()),
+            AuthorizationRequestFactory::RESERVED_PARAMS
+        );
+
+        $factory = new AuthorizationRequestFactory();
+        foreach (AuthorizationRequestFactory::RESERVED_PARAMS as $key) {
+            try {
+                $factory->create(self::ENDPOINT, self::CLIENT_ID, self::REDIRECT, ['openid'], [$key => 'x']);
+                self::fail(sprintf('Reserved param "%s" was accepted.', $key));
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString($key, $e->getMessage());
+            }
+        }
     }
 
     /**

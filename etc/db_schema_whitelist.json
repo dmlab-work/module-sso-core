@@ -1,0 +1,14 @@
+{
+    "dmlab_ssocore_saml_assertion": {
+        "column": {
+            "assertion_hash": true,
+            "expires_at": true
+        },
+        "index": {
+            "DMLAB_SSOCORE_SAML_ASSERTION_EXPIRES_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    }
+}

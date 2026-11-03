@@ -1,8 +1,8 @@
 {
     "name": "dmlab/module-sso-core",
-    "description": "Shared OIDC/SSO engine for DmLab identity products (generic OIDC client, mapping engine, provider preset contract).",
+    "description": "Shared OIDC/SAML engine for DmLab identity products (generic OIDC client, SAML 2.0 service provider, mapping engine, provider preset contract).",
     "type": "magento2-module",
-    "version": "0.2.4",
+    "version": "0.3.0",
     "license": "OSL-3.0",
     "keywords": [
         "magento2",
@@ -13,11 +13,16 @@
         "oidc",
         "openid connect",
         "oauth2",
+        "saml",
+        "saml2",
         "pkce",
         "jwt",
         "okta",
         "azure ad",
-        "entra id"
+        "entra id",
+        "keycloak",
+        "adfs",
+        "generic oidc"
     ],
     "homepage": "https://github.com/dmlab-work/module-sso-core",
     "support": {
@@ -27,7 +32,10 @@
     "require": {
         "php": "~8.2.0||~8.3.0||~8.4.0||~8.5.0",
         "ext-curl": "*",
+        "ext-dom": "*",
+        "ext-openssl": "*",
         "magento/framework": "^103.0.7",
+        "onelogin/php-saml": "^4.3.2",
         "web-token/jwt-framework": "^3.4.10||~4.0.7||^4.1.7"
     },
     "require-dev": {

@@ -16,6 +16,9 @@ use Magento\Framework\Serialize\SerializerInterface;
 /**
  * Fetches and caches an IdP's `.well-known/openid-configuration` document and
  * exposes the endpoints the engine needs (issuer, authorization, token, JWKS).
+ *
+ * Everything is https, except in loopback mode: a discovery URL that is itself loopback http
+ * (local IdP) may advertise loopback http issuer/endpoints. A remote document never can.
  */
 class DiscoveryClient
 {
@@ -34,14 +37,19 @@ class DiscoveryClient
     ];
 
     /**
-     * Endpoints the engine dereferences over HTTP; all must be HTTPS to prevent
-     * SSRF and client-secret leakage from a spoofed or misconfigured document.
+     * Endpoints the engine dereferences over HTTP; all must be HTTPS (loopback http in loopback
+     * mode) to prevent SSRF and client-secret leakage from a spoofed or misconfigured document.
      */
     private const HTTPS_ENDPOINT_KEYS = [
         'authorization_endpoint',
         'token_endpoint',
         'jwks_uri',
     ];
+
+    /**
+     * @var UrlPolicy
+     */
+    private readonly UrlPolicy $urlPolicy;
 
     /**
      * Inject HTTP client factory, cache, serializer, cache lifetime, and timeouts (seconds).
@@ -52,6 +60,7 @@ class DiscoveryClient
      * @param int $cacheLifetime
      * @param int $connectTimeout
      * @param int $timeout
+     * @param UrlPolicy|null $urlPolicy
      */
     public function __construct(
         private readonly ClientFactory $httpClientFactory,
@@ -59,8 +68,10 @@ class DiscoveryClient
         private readonly SerializerInterface $serializer,
         private readonly int $cacheLifetime = 3600,
         private readonly int $connectTimeout = 5,
-        private readonly int $timeout = 10
+        private readonly int $timeout = 10,
+        ?UrlPolicy $urlPolicy = null
     ) {
+        $this->urlPolicy = $urlPolicy ?? new UrlPolicy();
     }
 
     /**
@@ -75,13 +86,14 @@ class DiscoveryClient
      */
     public function discover(string $discoveryUrl, bool $requireIssuerMatch = true): ProviderMetadata
     {
-        $this->assertHttps($discoveryUrl, 'discovery URL');
+        $loopback = $this->urlPolicy->isLoopbackHttp($discoveryUrl);
+        $this->assertAllowed($discoveryUrl, 'discovery URL', $loopback);
 
         $cacheId = self::CACHE_PREFIX . hash('sha256', $discoveryUrl);
 
         $cached = $this->cache->load($cacheId);
         if (is_string($cached) && $cached !== '') {
-            $metadata = $this->parse($cached);
+            $metadata = $this->parse($cached, $loopback);
             if ($requireIssuerMatch) {
                 $this->assertIssuerMatches($discoveryUrl, $metadata->getIssuer());
             }
@@ -90,7 +102,7 @@ class DiscoveryClient
         }
 
         $body = $this->fetch($discoveryUrl);
-        $metadata = $this->parse($body);
+        $metadata = $this->parse($body, $loopback);
         if ($requireIssuerMatch) {
             $this->assertIssuerMatches($discoveryUrl, $metadata->getIssuer());
         }
@@ -107,7 +119,7 @@ class DiscoveryClient
      */
     private function fetch(string $discoveryUrl): string
     {
-        $httpClient = $this->createHttpClient();
+        $httpClient = $this->createHttpClient($discoveryUrl);
         try {
             $httpClient->get($discoveryUrl);
         } catch (\Throwable $e) {
@@ -129,14 +141,16 @@ class DiscoveryClient
     }
 
     /**
-     * Create a fresh, bounded, HTTPS-only HTTP client for one request.
+     * Create a fresh, bounded HTTP client for one request (HTTPS-only unless the URL is loopback http).
+     *
+     * @param string $url
      */
-    private function createHttpClient(): ClientInterface
+    private function createHttpClient(string $url): ClientInterface
     {
         $client = $this->httpClientFactory->create();
         $client->setTimeout($this->timeout);
         $client->setOption(CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
-        $client->setOption(CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        $client->setOption(CURLOPT_PROTOCOLS, $this->urlPolicy->curlProtocols($url));
 
         return $client;
     }
@@ -145,9 +159,10 @@ class DiscoveryClient
      * Parse and validate the discovery document into provider metadata.
      *
      * @param string $body
+     * @param bool $loopback loopback http issuer/endpoints are accepted
      * @throws DiscoveryException
      */
-    private function parse(string $body): ProviderMetadata
+    private function parse(string $body, bool $loopback): ProviderMetadata
     {
         try {
             $data = $this->serializer->unserialize($body);
@@ -168,9 +183,9 @@ class DiscoveryClient
         }
 
         foreach (self::HTTPS_ENDPOINT_KEYS as $key) {
-            $this->assertHttps($data[$key], $key);
+            $this->assertAllowed($data[$key], $key, $loopback);
         }
-        $this->assertIssuerIdentifier($data['issuer']);
+        $this->assertIssuerIdentifier($data['issuer'], $loopback);
 
         return new ProviderMetadata(
             $data['issuer'],
@@ -180,7 +195,7 @@ class DiscoveryClient
             $this->stringList($data, 'token_endpoint_auth_methods_supported'),
             $this->stringList($data, 'id_token_signing_alg_values_supported'),
             ($data['authorization_response_iss_parameter_supported'] ?? false) === true,
-            $this->optionalHttpsUrl($data, 'end_session_endpoint')
+            $this->optionalUrl($data, 'end_session_endpoint', $loopback)
         );
     }
 
@@ -202,27 +217,29 @@ class DiscoveryClient
     }
 
     /**
-     * Read an optional endpoint URL; a non-string or non-HTTPS value is ignored (null).
+     * Read an optional endpoint URL; a non-string or disallowed-scheme value is ignored (null).
      *
      * @param array<string,mixed> $data
      * @param string $key
+     * @param bool $loopback
      */
-    private function optionalHttpsUrl(array $data, string $key): ?string
+    private function optionalUrl(array $data, string $key, bool $loopback): ?string
     {
         $value = $data[$key] ?? null;
 
-        return is_string($value) && str_starts_with(strtolower($value), 'https://') ? $value : null;
+        return is_string($value) && $this->urlPolicy->isAllowed($value, $loopback) ? $value : null;
     }
 
     /**
-     * Assert the issuer is an https URL without query or fragment (OIDC Discovery §3).
+     * Assert the issuer is https (or loopback http in loopback mode) without query or fragment (OIDC Discovery §3).
      *
      * @param string $issuer
+     * @param bool $loopback
      * @throws DiscoveryException
      */
-    private function assertIssuerIdentifier(string $issuer): void
+    private function assertIssuerIdentifier(string $issuer, bool $loopback): void
     {
-        $this->assertHttps($issuer, 'issuer');
+        $this->assertAllowed($issuer, 'issuer', $loopback);
         if (str_contains($issuer, '?') || str_contains($issuer, '#')) {
             throw new DiscoveryException(
                 sprintf('OIDC issuer must not contain a query or fragment: "%s".', $issuer)
@@ -257,15 +274,16 @@ class DiscoveryClient
     }
 
     /**
-     * Assert a URL uses the HTTPS scheme before it is dereferenced.
+     * Assert a URL uses HTTPS (or loopback http in loopback mode) before it is dereferenced.
      *
      * @param string $url
      * @param string $label
+     * @param bool $loopback
      * @throws DiscoveryException
      */
-    private function assertHttps(string $url, string $label): void
+    private function assertAllowed(string $url, string $label, bool $loopback): void
     {
-        if (!str_starts_with(strtolower($url), 'https://')) {
+        if (!$this->urlPolicy->isAllowed($url, $loopback)) {
             throw new DiscoveryException(
                 sprintf('OIDC %s must use HTTPS: "%s".', $label, $url)
             );

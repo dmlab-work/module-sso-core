@@ -373,6 +373,150 @@ class DiscoveryClientTest extends TestCase
         self::assertNull($metadata->getEndSessionEndpoint());
     }
 
+    private const LOOPBACK_URL = 'http://localhost:8080/realms/shop/.well-known/openid-configuration';
+    private const LOOPBACK_ISSUER = 'http://localhost:8080/realms/shop';
+
+    /**
+     * @param array<string, mixed> $overrides
+     */
+    private function loopbackDocument(array $overrides = []): string
+    {
+        return (string)json_encode(array_merge([
+            'issuer' => self::LOOPBACK_ISSUER,
+            'authorization_endpoint' => self::LOOPBACK_ISSUER . '/protocol/openid-connect/auth',
+            'token_endpoint' => self::LOOPBACK_ISSUER . '/protocol/openid-connect/token',
+            'jwks_uri' => 'http://127.0.0.1:8080/realms/shop/protocol/openid-connect/certs',
+            'end_session_endpoint' => self::LOOPBACK_ISSUER . '/protocol/openid-connect/logout',
+        ], $overrides));
+    }
+
+    public function testLoopbackDiscoveryAcceptsLoopbackHttpAndAllowsHttpProtocol(): void
+    {
+        $http = $this->recordingHttp($log, $this->loopbackDocument());
+
+        $metadata = (new DiscoveryClient($this->factory($http), $this->coldCacheStub(), new Json()))
+            ->discover(self::LOOPBACK_URL);
+
+        self::assertSame(self::LOOPBACK_ISSUER, $metadata->getIssuer());
+        self::assertSame(
+            'http://127.0.0.1:8080/realms/shop/protocol/openid-connect/certs',
+            $metadata->getJwksUri()
+        );
+        self::assertSame(
+            self::LOOPBACK_ISSUER . '/protocol/openid-connect/logout',
+            $metadata->getEndSessionEndpoint()
+        );
+        self::assertSame(CURLPROTO_HTTPS | CURLPROTO_HTTP, $log['options'][CURLOPT_PROTOCOLS] ?? null);
+    }
+
+    public function testLoopbackDiscoveryAcceptsHttpsEndpoints(): void
+    {
+        $http = $this->httpReturning(
+            $this->loopbackDocument(['token_endpoint' => 'https://localhost:8443/token'])
+        );
+
+        $metadata = $this->client($http, $this->coldCache())->discover(self::LOOPBACK_URL);
+
+        self::assertSame('https://localhost:8443/token', $metadata->getTokenEndpoint());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function remoteHttpEndpointKeyProvider(): array
+    {
+        return [
+            'authorization_endpoint' => ['authorization_endpoint'],
+            'token_endpoint' => ['token_endpoint'],
+            'jwks_uri' => ['jwks_uri'],
+        ];
+    }
+
+    #[DataProvider('remoteHttpEndpointKeyProvider')]
+    public function testLoopbackDiscoveryRejectsRemoteHttpEndpoint(string $key): void
+    {
+        $http = $this->httpReturning($this->loopbackDocument([$key => 'http://idp.example/' . $key]));
+
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionMessage($key . ' must use HTTPS');
+
+        $this->client($http, $this->coldCache())->discover(self::LOOPBACK_URL);
+    }
+
+    public function testLoopbackDiscoveryRejectsRemoteHttpIssuer(): void
+    {
+        $http = $this->httpReturning($this->loopbackDocument(['issuer' => 'http://idp.example']));
+
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionMessage('issuer must use HTTPS');
+
+        $this->client($http, $this->coldCache())->discover(self::LOOPBACK_URL, false);
+    }
+
+    public function testLoopbackDiscoveryDropsRemoteHttpEndSessionEndpoint(): void
+    {
+        $http = $this->httpReturning(
+            $this->loopbackDocument(['end_session_endpoint' => 'http://idp.example/logout'])
+        );
+
+        $metadata = $this->client($http, $this->coldCache())->discover(self::LOOPBACK_URL);
+
+        self::assertNull($metadata->getEndSessionEndpoint());
+    }
+
+    #[DataProvider('remoteHttpEndpointKeyProvider')]
+    public function testHttpsDiscoveryRejectsLoopbackHttpEndpoint(string $key): void
+    {
+        $http = $this->httpReturning($this->document([$key => 'http://localhost:8080/' . $key]));
+
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionMessage($key . ' must use HTTPS');
+
+        $this->client($http, $this->coldCache())->discover(self::URL);
+    }
+
+    public function testHttpsDiscoveryRejectsLoopbackHttpIssuer(): void
+    {
+        $http = $this->httpReturning($this->document(['issuer' => 'http://localhost:8080']));
+
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionMessage('issuer must use HTTPS');
+
+        $this->client($http, $this->coldCache())->discover(self::URL, false);
+    }
+
+    public function testHttpsDiscoveryDropsLoopbackHttpEndSessionEndpoint(): void
+    {
+        $http = $this->httpReturning(
+            $this->document(['end_session_endpoint' => 'http://localhost:8080/logout'])
+        );
+
+        $metadata = $this->client($http, $this->coldCache())->discover(self::URL);
+
+        self::assertNull($metadata->getEndSessionEndpoint());
+    }
+
+    public function testLoopbackModeAppliesToCachedDocument(): void
+    {
+        $cache = $this->createStub(FrontendInterface::class);
+        $cache->method('load')->willReturn($this->loopbackDocument());
+
+        $metadata = $this->client($this->createStub(ClientInterface::class), $cache)->discover(self::LOOPBACK_URL);
+
+        self::assertSame(self::LOOPBACK_ISSUER, $metadata->getIssuer());
+    }
+
+    public function testHttpsDiscoveryRejectsCachedLoopbackHttpDocument(): void
+    {
+        $cache = $this->createStub(FrontendInterface::class);
+        $cache->method('load')->willReturn($this->loopbackDocument(['issuer' => 'https://dev.okta.com']));
+
+        $this->expectException(DiscoveryException::class);
+        $this->expectExceptionMessage('must use HTTPS');
+
+        $this->client($this->createStub(ClientInterface::class), $cache)->discover(self::URL);
+    }
+
     private function httpReturning(string $body): ClientInterface
     {
         $http = $this->createStub(ClientInterface::class);
